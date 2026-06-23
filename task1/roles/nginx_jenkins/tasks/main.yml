@@ -1,0 +1,88 @@
+---
+# tasks file for roles/nginx
+
+- name: install nginx package (Ubuntu/Debian)
+  become: true
+  ansible.builtin.apt:
+    name: nginx
+    state: present
+    update_cache: yes
+
+- name: ensure nginx is enabled and running
+  become: true
+  ansible.builtin.service:
+    name: nginx
+    state: started
+    enabled: true
+
+- name: disable default nginx site (Ubuntu only)
+  become: true
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+
+- name: Install openjdk-21-jre
+  become: true
+  ansible.builtin.apt:
+    name: 
+      - openjdk-21-jre
+      - fontconfig
+    state: present 
+    update_cache: yes
+
+- name: Add Jenkins GPG key
+  become: true
+  ansible.builtin.get_url:
+    url: https://pkg.jenkins.io/debian-stable/jenkins.io-2026.key
+    dest: /usr/share/keyrings/jenkins-keyring.asc
+    mode: '0644'
+
+- name: Add Jenkins repository (deb822 style)
+  become: true
+  ansible.builtin.deb822_repository:
+    name: jenkins
+    types: deb
+    uris: https://pkg.jenkins.io/debian-stable
+    suites: binary/
+    signed_by: /usr/share/keyrings/jenkins-keyring.asc
+    state: present
+
+- name: Install Jenkins
+  become: true
+  ansible.builtin.apt:
+    name: jenkins
+    state: present
+    update_cache: yes
+
+- name: Install Jenkins nginx config
+  become: true
+  template:
+    src: jenkins.conf.j2
+    dest: /etc/nginx/sites-available/jenkins
+  notify: reload nginx
+
+- name: Enable Jenkins site
+  become: true
+  file:
+    src: /etc/nginx/sites-available/jenkins
+    dest: /etc/nginx/sites-enabled/jenkins
+    state: link
+  notify: reload nginx
+
+- name: Create Jenkins systemd override directory
+  become: true
+  file:
+    path: /etc/systemd/system/jenkins.service.d
+    state: directory
+
+
+- name: Configure Jenkins listen address
+  become: true
+  copy:
+    dest: /etc/systemd/system/jenkins.service.d/override.conf
+    content: |
+      [Service]
+      Environment="JENKINS_LISTEN_ADDRESS=127.0.0.1"
+  notify:
+    - reload systemd
+    - restart jenkins
